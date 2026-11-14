@@ -1,0 +1,26 @@
+metrics:
+  histograms:
+    - name: direct_reclaim_latency_seconds
+      help: Time spent in direct reclaim by kind (global or memory cgroup limit) and cgroup of the process
+      bucket_type: exp2
+      bucket_min: 0
+      bucket_max: 20
+      bucket_multiplier: 0.000001 # microseconds to seconds
+      labels:
+        - name: kind
+          size: 4
+          decoders:
+            - name: uint
+            - name: static_map
+              static_map:
+                0: global
+                1: memcg_limit
+        - name: cgroup
+          size: 4
+          decoders:
+            - name: uint
+            - name: proc_cgroup
+        - name: bucket
+          size: 4
+          decoders:
+            - name: uint

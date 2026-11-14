@@ -1,0 +1,18 @@
+metrics:
+  histograms:
+    - name: run_queue_latency_seconds
+      help: Run queue latency (runnable to running) by cgroup of the process
+      bucket_type: exp2
+      bucket_min: 0
+      bucket_max: 20
+      bucket_multiplier: 0.000001 # microseconds to seconds
+      labels:
+        - name: cgroup
+          size: 4
+          decoders:
+            - name: uint
+            - name: proc_cgroup
+        - name: bucket
+          size: 4
+          decoders:
+            - name: uint

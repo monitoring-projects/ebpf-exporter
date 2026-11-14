@@ -31,8 +31,25 @@ type Set struct {
 	skipCache *lru.Cache[string, struct{}]
 }
 
+// Options tune decoders that need host information
+type Options struct {
+	// CollapseUnknownCgroup reports all unresolvable cgroup ids as one value
+	CollapseUnknownCgroup bool
+	// Procfs is the procfs used by process based decoders (default /proc)
+	Procfs string
+}
+
 // NewSet creates a Set with all known decoders
 func NewSet(cacheSize, skipCacheSize int, monitor *cgroup.Monitor) (*Set, error) {
+	return NewSetWithOptions(cacheSize, skipCacheSize, monitor, Options{})
+}
+
+// NewSetWithOptions creates a Set with all known decoders and the given options
+func NewSetWithOptions(cacheSize, skipCacheSize int, monitor *cgroup.Monitor, opts Options) (*Set, error) {
+	if opts.Procfs == "" {
+		opts.Procfs = "/proc"
+	}
+
 	ksym, err := kallsyms.NewDecoder("/proc/kallsyms")
 	if err != nil {
 		return nil, fmt.Errorf("error creating ksym decoder: %w", err)
@@ -40,7 +57,7 @@ func NewSet(cacheSize, skipCacheSize int, monitor *cgroup.Monitor) (*Set, error)
 
 	s := &Set{
 		decoders: map[string]Decoder{
-			"cgroup":       &CGroup{monitor},
+			"cgroup":       &CGroup{monitor: monitor, collapseUnknown: opts.CollapseUnknownCgroup},
 			"dname":        &Dname{},
 			"errno":        &Errno{},
 			"hex":          &Hex{},
@@ -49,6 +66,7 @@ func NewSet(cacheSize, skipCacheSize int, monitor *cgroup.Monitor) (*Set, error)
 			"kstack":       &KStack{ksym},
 			"ksym":         &KSym{ksym},
 			"majorminor":   &MajorMinor{},
+			"proc_cgroup":  &ProcCGroup{procfs: opts.Procfs},
 			"pci_class":    &PCIClass{},
 			"pci_device":   &PCIDevice{},
 			"pci_subclass": &PCISubClass{},

@@ -1,0 +1,25 @@
+metrics:
+  counters:
+    - name: rdma_ucm_events_total
+      help: "RDMA CM user space handle events by process. open without close, or create_id without destroy_id, is a leak"
+      labels:
+        - name: event
+          size: 4
+          decoders:
+            - name: uint
+            - name: static_map
+              static_map:
+                1: open
+                2: close
+                3: create_id
+                4: destroy_id
+                5: connect
+        - name: cgroup
+          size: 4
+          decoders:
+            - name: uint
+            - name: proc_cgroup
+        - name: comm
+          size: 16
+          decoders:
+            - name: string

@@ -3,9 +3,11 @@ package decoder
 import (
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 
+	"github.com/cloudflare/ebpf_exporter/v2/cgroup"
 	"github.com/cloudflare/ebpf_exporter/v2/config"
 )
 
@@ -527,5 +529,52 @@ func TestDecoderSetLabelCacheSize(t *testing.T) {
 
 	if _, ok := s.cacheGet("test", string(second)); !ok {
 		t.Errorf("Expected input %#v to be in the label cache", second)
+	}
+}
+
+func TestProcCgroupPath(t *testing.T) {
+	v1 := "12:pids:/kubepods/p/c\n11:memory:/kubepods/p/c\n1:name=systemd:/x\n0::/unified/x\n"
+	if got := procCgroupPath(v1); got != "/kubepods/p/c" {
+		t.Fatalf("v1 path %q", got)
+	}
+	if got := procCgroupPath("0::/kubepods.slice/x.scope\n"); got != "/kubepods.slice/x.scope" {
+		t.Fatalf("v2 path %q", got)
+	}
+	if got := procCgroupPath("garbage"); got != "unknown_pid" {
+		t.Fatalf("garbage %q", got)
+	}
+}
+
+func TestProcCgroupDecoder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(dir+"/42", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/42/cgroup", []byte("11:memory:/a/b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := &ProcCGroup{procfs: dir}
+	if out, err := d.Decode([]byte("42"), config.Decoder{}); err != nil || string(out) != "/a/b" {
+		t.Fatalf("decode: %q %v", out, err)
+	}
+	if out, err := d.Decode([]byte("43"), config.Decoder{}); err != nil || string(out) != "unknown_pid" {
+		t.Fatalf("gone pid: %q %v", out, err)
+	}
+	if _, err := d.Decode([]byte("x"), config.Decoder{}); err == nil {
+		t.Fatal("non-numeric pid must fail")
+	}
+}
+
+func TestCGroupCollapseUnknown(t *testing.T) {
+	dir := t.TempDir()
+	m, err := cgroup.NewMonitorWithOptions(dir, cgroup.Options{DisableFanotify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for collapse, want := range map[bool]string{false: "unknown_cgroup_id:123456789", true: "unknown_cgroup"} {
+		out, err := (&CGroup{monitor: m, collapseUnknown: collapse}).Decode([]byte("123456789"), config.Decoder{})
+		if err != nil || string(out) != want {
+			t.Fatalf("collapse=%v: %q %v", collapse, out, err)
+		}
 	}
 }

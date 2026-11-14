@@ -57,10 +57,40 @@ type Exporter struct {
 	active                   bool
 	activeMutex              sync.Mutex
 	cgroupMonitor            *cgroup.Monitor
+	mapEntriesDesc           *prometheus.Desc
+}
+
+// Option customises the exporter
+type Option func(*options)
+
+type options struct {
+	cgroupRoot  string
+	cgroupOpts  cgroup.Options
+	decoderOpts decoder.Options
+}
+
+// WithCgroup sets the cgroup file system root, whether fanotify discovery is
+// disabled and whether unresolvable cgroup ids are collapsed into one value
+func WithCgroup(root string, disableFanotify, collapseUnknown bool) Option {
+	return func(o *options) {
+		o.cgroupRoot = root
+		o.cgroupOpts.DisableFanotify = disableFanotify
+		o.decoderOpts.CollapseUnknownCgroup = collapseUnknown
+	}
+}
+
+// WithProcfs sets the procfs used by process based decoders
+func WithProcfs(path string) Option {
+	return func(o *options) { o.decoderOpts.Procfs = path }
 }
 
 // New creates a new exporter with the provided config
-func New(configs []config.Config, cacheSize, skipCacheSize int, tracingProvider tracing.Provider, btfPath string) (*Exporter, error) {
+func New(configs []config.Config, cacheSize, skipCacheSize int, tracingProvider tracing.Provider, btfPath string, opts ...Option) (*Exporter, error) {
+	o := options{cgroupRoot: "/sys/fs/cgroup"}
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	enabledConfigsDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(prometheusNamespace, "", "enabled_configs"),
 		"The set of enabled configs",
@@ -96,6 +126,13 @@ func New(configs []config.Config, cacheSize, skipCacheSize int, tracingProvider 
 		nil,
 	)
 
+	mapEntriesDesc := prometheus.NewDesc(
+		prometheus.BuildFQName(prometheusNamespace, "", "map_entries"),
+		"Entries read from the map of a metric at the last scrape, before label aggregation; compare with the map size to see cardinality pressure",
+		[]string{"config", "metric"},
+		nil,
+	)
+
 	decoderErrorCount := prometheus.NewCounterVec(
 		prometheus.CounterOpts{Namespace: prometheusNamespace, Name: "decoder_errors_total", Help: "How many times has decoders encountered errors"},
 		[]string{"config"},
@@ -105,12 +142,12 @@ func New(configs []config.Config, cacheSize, skipCacheSize int, tracingProvider 
 		decoderErrorCount.WithLabelValues(config.Name).Add(0.0)
 	}
 
-	monitor, err := cgroup.NewMonitor("/sys/fs/cgroup")
+	monitor, err := cgroup.NewMonitorWithOptions(o.cgroupRoot, o.cgroupOpts)
 	if err != nil {
 		return nil, fmt.Errorf("error creating cgroup monitor: %w", err)
 	}
 
-	decoders, err := decoder.NewSet(cacheSize, skipCacheSize, monitor)
+	decoders, err := decoder.NewSetWithOptions(cacheSize, skipCacheSize, monitor, o.decoderOpts)
 	if err != nil {
 		return nil, fmt.Errorf("error creating decoder set: %w", err)
 	}
@@ -125,6 +162,7 @@ func New(configs []config.Config, cacheSize, skipCacheSize int, tracingProvider 
 		programRunTimeDesc:  programRunTimeDesc,
 		programRunCountDesc: programRunCountDesc,
 		decoderErrorCount:   decoderErrorCount,
+		mapEntriesDesc:      mapEntriesDesc,
 		attachedProgs:       map[string]map[*libbpfgo.BPFProg]*libbpfgo.BPFLink{},
 		descs:               map[string]map[string]*prometheus.Desc{},
 		decoders:            decoders,
@@ -413,6 +451,7 @@ func (e *Exporter) Describe(ch chan<- *prometheus.Desc) {
 	ch <- e.enabledConfigsDesc
 	ch <- e.programInfoDesc
 	ch <- e.programAttachedDesc
+	ch <- e.mapEntriesDesc
 
 	e.decoderErrorCount.Describe(ch)
 
@@ -510,6 +549,8 @@ func (e *Exporter) collectCounters(ch chan<- prometheus.Metric) {
 				continue
 			}
 
+			ch <- prometheus.MustNewConstMetric(e.mapEntriesDesc, prometheus.GaugeValue, float64(len(mapValues)), cfg.Name, counter.Name)
+
 			aggregatedMapValues := aggregateMapValues(mapValues)
 
 			desc := e.descs[cfg.Name][counter.Name]
@@ -535,6 +576,8 @@ func (e *Exporter) collectHistograms(ch chan<- prometheus.Metric) {
 				log.Printf("Error getting map %q values for metric %q of config %q: %v", histogram.Name, histogram.Name, cfg.Name, err)
 				continue
 			}
+
+			ch <- prometheus.MustNewConstMetric(e.mapEntriesDesc, prometheus.GaugeValue, float64(len(mapValues)), cfg.Name, histogram.Name)
 
 			aggregatedMapValues := aggregateMapValues(mapValues)
 

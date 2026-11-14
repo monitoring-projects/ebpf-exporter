@@ -1,0 +1,39 @@
+metrics:
+  counters:
+    - name: kvm_exits_total
+      help: KVM exits by Intel VMX exit reason
+      labels:
+        - name: reason
+          size: 4
+          decoders:
+            - name: uint
+            - name: static_map
+              allow_unknown: true
+              static_map:
+                0: exception_nmi
+                1: external_interrupt
+                7: interrupt_window
+                10: cpuid
+                12: hlt
+                18: vmcall
+                28: cr_access
+                30: io_instruction
+                31: msr_read
+                32: msr_write
+                40: pause
+                44: apic_access
+                48: ept_violation
+                49: ept_misconfig
+                52: preemption_timer
+                56: apic_write
+    - name: kvm_halt_poll_adjustments_total
+      help: Halt polling window adjustments by direction
+      labels:
+        - name: direction
+          size: 4
+          decoders:
+            - name: uint
+            - name: static_map
+              static_map:
+                0: shrink
+                1: grow

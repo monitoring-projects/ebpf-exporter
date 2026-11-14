@@ -40,6 +40,10 @@ func main() {
 	listenAddress := kingpin.Flag("web.listen-address", "The address to listen on for HTTP requests (fd://0 for systemd activation).").Default(":9435").String()
 	metricsPath := kingpin.Flag("web.telemetry-path", "Path under which to expose metrics.").Default("/metrics").String()
 	capabilities := kingpin.Flag("capabilities.keep", "Comma separated list of capabilities to keep (cap_syslog, cap_bpf, etc.), 'all' or 'none'").Default("all").String()
+	cgroupRoot := kingpin.Flag("cgroup.root", "Cgroup file system root used to resolve cgroup ids (the default hierarchy below it is used).").Default("/sys/fs/cgroup").String()
+	cgroupDisableFanotify := kingpin.Flag("cgroup.disable-fanotify", "Resolve cgroup ids by walking the tree instead of fanotify (kernels before 6.6).").Bool()
+	cgroupCollapseUnknown := kingpin.Flag("cgroup.collapse-unknown", "Report all unresolvable cgroup ids as 'unknown_cgroup' instead of one value per id.").Bool()
+	procfsPath := kingpin.Flag("procfs", "Procfs used by the proc_cgroup decoder; use the host's procfs (for example /host/proc) in a container.").Default("/proc").String()
 	btfPath := kingpin.Flag("btf.path", "Optional BTF file path.").Default("").String()
 	cacheSize := kingpin.Flag("config.cache-size", "Size of the LRU label cache, unlimited if zero").Int()
 	skipCacheSize := kingpin.Flag("config.skip-cache-size", "Size of the LRU skip cache").Int()
@@ -94,7 +98,8 @@ func main() {
 
 	notify("creating exporter...")
 
-	e, err := exporter.New(configs, *cacheSize, *skipCacheSize, tracing.NewProvider(processor), *btfPath)
+	e, err := exporter.New(configs, *cacheSize, *skipCacheSize, tracing.NewProvider(processor), *btfPath,
+		exporter.WithCgroup(*cgroupRoot, *cgroupDisableFanotify, *cgroupCollapseUnknown), exporter.WithProcfs(*procfsPath))
 	if err != nil {
 		log.Fatalf("Error creating exporter: %s", err)
 	}

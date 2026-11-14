@@ -1,0 +1,20 @@
+metrics:
+  counters:
+    - name: large_anon_mmap_total
+      help: Anonymous private mmap calls of at least 64 MiB by process
+      labels: &labels
+        - name: cgroup
+          size: 4
+          decoders:
+            - name: uint
+            - name: proc_cgroup
+        - name: comm
+          size: 16
+          decoders:
+            - name: string
+    - name: large_anon_mmap_bytes_total
+      help: Bytes of anonymous private mmap calls of at least 64 MiB by process
+      labels: *labels
+    - name: large_munmap_total
+      help: "munmap calls of at least 64 MiB by process. Compare with large_anon_mmap_total, a difference that keeps growing is an address space leak"
+      labels: *labels
